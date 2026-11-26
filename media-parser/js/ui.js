@@ -75,7 +75,13 @@ const UI = (() => {
     const metaEl = card.querySelector('.card-meta');
     const metaParts = [];
     if (result.author) metaParts.push('作者: ' + result.author);
-    if (result.type) metaParts.push(result.type === 'video' ? '🎥 视频' : '🖼️ 图片');
+    if (result.type === 'image') {
+      const n = (result.images || []).length;
+      metaParts.push(n > 1 ? `🖼️ 图文 ${n} 张` : '🖼️ 图片');
+    } else {
+      metaParts.push('🎥 视频');
+      if (result.duration) metaParts.push(formatDuration(result.duration));
+    }
     metaEl.textContent = metaParts.join(' · ');
 
     // 下载按钮
@@ -134,7 +140,20 @@ const UI = (() => {
     // 视频预览：优先用代理 URL，其次直链
     const videoSrc = result.previewUrl || result.mediaUrl;
 
-    if (result.type === 'image' && result.mediaUrl) {
+    if (result.type === 'image' && (result.images || []).length > 1) {
+      const grid = document.createElement('div');
+      grid.className = 'image-grid';
+      result.images.slice(0, 9).forEach((src, i) => {
+        const img = document.createElement('img');
+        img.src = src;
+        img.loading = 'lazy';
+        img.alt = `图 ${i + 1}`;
+        img.style.cursor = 'pointer';
+        img.addEventListener('click', () => openLightbox('image', src));
+        grid.appendChild(img);
+      });
+      container.appendChild(grid);
+    } else if (result.type === 'image' && result.mediaUrl) {
       const img = document.createElement('img');
       img.src = result.mediaUrl;
       img.alt = result.title || '图片';
@@ -235,6 +254,12 @@ const UI = (() => {
     } else {
       els.parseBtn.innerHTML = '<span class="btn-icon">🔍</span><span>解析</span>';
     }
+  }
+
+  function formatDuration(sec) {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${String(s).padStart(2, '0')}`;
   }
 
   return {

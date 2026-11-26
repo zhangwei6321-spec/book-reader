@@ -596,3 +596,23 @@ body {
 .overlay .close-btn:hover { background: rgba(255, 255, 255, 0.2); }
 
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* ===== 图文多图网格 ===== */
+.image-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+}
+.image-grid img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #1a1a2e;
+  transition: opacity .2s ease;
+}
+.image-grid img:hover { opacity: .82; }
+@media (max-width: 560px) {
+  .image-grid { grid-template-columns: repeat(2, 1fr); }
+}

@@ -2,10 +2,13 @@
 var Downloader = (function () {
   'use strict';
 
-  function getBaseUrl(result) {
-    if (result.isLocal) return 'http://localhost:3000';
-    // Render 云端后端
-    return 'https://media-parser-bfmx.onrender.com';
+  /** 非直链媒体走在后端代理上：绕开 CDN 的跨域限制，并带上平台 Referer */
+  function getProxyUrl(result) {
+    if (result.downloadUrl) return result.downloadUrl;
+    if (result.mediaUrl && result.platform && result.platform !== 'video' && result.platform !== 'image') {
+      return Parser.backendBase + '/api/download?url=' + encodeURIComponent(result.mediaUrl);
+    }
+    return null;
   }
 
   function download(result, onProgress) {
@@ -13,48 +16,46 @@ var Downloader = (function () {
     if (!url) return Promise.reject(new Error('无可下载媒体链接'));
 
     var filename = generateFilename(result);
+    var proxy = getProxyUrl(result);
 
-    // 非直链媒体（抖音/快手）走后端代理下载
-    var baseUrl = getBaseUrl(result);
-    if (!result.direct && (result.platform === 'douyin' || result.platform === 'kuaishou') && baseUrl) {
-      var proxyUrl = baseUrl + '/api/download?url=' + encodeURIComponent(url) + '&filename=' + encodeURIComponent(filename);
-      triggerDirectDownload(proxyUrl, filename);
+    // 抖音/快手：浏览器无法跨域抓 CDN，交给后端代理下载
+    if (proxy && !result.direct) {
+      triggerDirectDownload(proxy, filename);
       if (onProgress) onProgress(1, 1);
       return Promise.resolve(filename);
     }
 
-    // 直链媒体：用 fetch 下载
+    // 直链：fetch + 进度
     return fetch(url).then(function (response) {
       if (!response.ok) throw new Error('HTTP ' + response.status);
       var contentLength = response.headers.get('content-length');
       var total = contentLength ? parseInt(contentLength, 10) : 0;
 
-      if (total && onProgress) {
+      if (total && onProgress && response.body && response.body.getReader) {
         var reader = response.body.getReader();
         var chunks = [];
         var received = 0;
         function pump() {
-          return reader.read().then(function (result) {
-            if (result.done) {
-              var blob = new Blob(chunks);
-              triggerDownload(blob, filename, url);
+          return reader.read().then(function (r) {
+            if (r.done) {
+              triggerDownload(new Blob(chunks), filename);
               return filename;
             }
-            chunks.push(result.value);
-            received += result.value.length;
+            chunks.push(r.value);
+            received += r.value.length;
             onProgress(received, total);
             return pump();
           });
         }
         return pump();
-      } else {
-        return response.blob().then(function (blob) {
-          if (onProgress) onProgress(blob.size, blob.size);
-          triggerDownload(blob, filename, url);
-          return filename;
-        });
       }
+      return response.blob().then(function (blob) {
+        if (onProgress) onProgress(blob.size, blob.size);
+        triggerDownload(blob, filename);
+        return filename;
+      });
     }).catch(function () {
+      // 跨域被拦时退回直接跳转
       triggerDirectDownload(url, filename);
       return filename;
     });
@@ -83,21 +84,19 @@ var Downloader = (function () {
   }
 
   function generateFilename(result) {
-    var base = result.title || 'media';
-    var clean = base.replace(/[<>:"\/\\|?*]/g, '_').substring(0, 80);
-    if (result.type === 'image') {
-      return clean + guessImageExt(result.mediaUrl);
-    }
+    var base = (result.title || result.author || 'media').replace(/\s+/g, ' ').trim();
+    var clean = base.replace(/[<>:"\/\\|?*#]/g, '_').substring(0, 60) || 'media';
+    if (result.type === 'image') return clean + guessImageExt(result.mediaUrl);
     return clean + guessVideoExt(result.mediaUrl);
   }
 
   function guessImageExt(url) {
-    var m = url.match(/\.(jpg|jpeg|png|gif|webp|bmp|svg)/i);
+    var m = (url || '').match(/\.(jpg|jpeg|png|gif|webp|bmp)/i);
     return m ? '.' + m[1].toLowerCase() : '.jpg';
   }
 
   function guessVideoExt(url) {
-    var m = url.match(/\.(mp4|webm|mov|avi|mkv|flv)/i);
+    var m = (url || '').match(/\.(mp4|webm|mov|avi|mkv|flv)/i);
     return m ? '.' + m[1].toLowerCase() : '.mp4';
   }
 
